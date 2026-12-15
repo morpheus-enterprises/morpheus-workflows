@@ -1,2 +1,38 @@
-# morpheus-workflows
-Reusable GitHub Actions checks and release preflight for Morpheus projects
+# Morpheus Workflows
+
+Shared GitHub Actions for public and private projects. Callers need only their own
+GitHub workflow token. This repository contains no app signing or distribution logic.
+
+## Release preflight
+
+The check accepts a reviewed merge on the current main branch. Use the exact output
+commit for every build and publishing step. The following example assumes a release
+started on main. Grant write access only to the publishing job if required.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  preflight:
+    uses: morpheus-enterprises/morpheus-workflows/.github/workflows/release-preflight.yml@main
+  build:
+    needs: preflight
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+```
+
+Use a reviewed full commit SHA instead of `@main` when you need a fixed version.
+`allow-pinned-source` is reserved for controllers which independently enforce release
+ordering. A pinned commit must still be a reviewed merge contained in main.
+
+## Development
+
+Run `ruby test.rb` and `actionlint .github/workflows/*.yml`. The tests run the
+workflow's shell with local fixtures and no network. See [AGENTS.md](AGENTS.md) for
+the boundary between public automation and private delivery work.
