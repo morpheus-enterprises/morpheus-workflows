@@ -51,3 +51,32 @@ Dir.mktmpdir do |dir|
     puts "ok #{name}"
   end
 end
+
+pr = YAML.safe_load(File.read(".github/workflows/pr-check.yml"))
+steps = pr.fetch("jobs").fetch("conventions").fetch("steps")
+base = steps.find { |s| s.dig("with", "path") == "checker-base" }
+raise "unexpected base source" unless base.fetch("if") == "needs.head.outputs.superseded-by == '' && github.repository_id == '1315563549' && github.base_ref == 'main'" &&
+  base.fetch("uses").start_with?("actions/checkout@") &&
+  base.fetch("with") == { "ref" => '${{ github.event.pull_request.base.sha }}', "persist-credentials" => false, "path" => "checker-base" }
+install = steps.find { |s| s["name"] == "Install the public check runtime" }
+raise "wrong event base" unless install.fetch("env").fetch("EVENT_BASE") == base["with"]["ref"]
+raise "wrong builder" unless install["working-directory"] == ".morpheus"
+commands = <<~'BASH'
+  git() { [[ "$*" == "-C ../checker-base rev-parse HEAD" ]] && echo "$HEAD_SHA"; }
+  pnpm() { echo "pnpm $*"; }
+  node() { echo "node $*"; return "$BUILD_STATUS"; }
+BASH
+common = { "GITHUB_BASE_REF" => "main", "GITHUB_REPOSITORY_ID" => "1315563549", "HEAD_SHA" => sha, "EVENT_BASE" => sha, "BUILD_STATUS" => "0" }
+build = "pnpm install --ignore-scripts --frozen-lockfile\nnode refresh.mjs ../checker-base\n"
+{
+  "ordinary caller" => [{ "GITHUB_REPOSITORY_ID" => "123" }, true, "pnpm install --prod --ignore-scripts --frozen-lockfile\n"],
+  "non-main core PR" => [{ "GITHUB_BASE_REF" => "topic" }, true, "pnpm install --prod --ignore-scripts --frozen-lockfile\n"],
+  "core base" => [{}, true, build + "Built Morpheus checks from event base #{sha}\n"],
+  "missing base" => [{ "EVENT_BASE" => "" }, false, ""],
+  "wrong base" => [{ "HEAD_SHA" => newer }, false, ""],
+  "failed rebuild" => [{ "BUILD_STATUS" => "1" }, false, build]
+}.each do |name, (overrides, success, expected)|
+  log, status = Open3.capture2e(common.merge(overrides), "bash", "-c", commands + install.fetch("run"), unsetenv_others: true)
+  raise "#{name}: #{log}" unless status.success? == success && log == expected
+  puts "ok #{name}"
+end

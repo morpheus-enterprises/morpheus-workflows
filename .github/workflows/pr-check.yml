@@ -198,6 +198,15 @@ jobs:
           persist-credentials: false
           path: .morpheus
 
+      # Only Morpheus itself builds the check subset from its reviewed event base.
+      - name: Check out the Morpheus PR base
+        if: needs.head.outputs.superseded-by == '' && github.repository_id == '1315563549' && github.base_ref == 'main'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          path: checker-base
+
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         if: needs.head.outputs.superseded-by == ''
         with:
@@ -212,7 +221,20 @@ jobs:
       - name: Install the public check runtime
         if: needs.head.outputs.superseded-by == ''
         working-directory: .morpheus
-        run: pnpm install --prod --ignore-scripts --frozen-lockfile
+        shell: bash
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REPOSITORY_ID" != 1315563549 || "$GITHUB_BASE_REF" != main ]]; then
+            pnpm install --prod --ignore-scripts --frozen-lockfile
+            exit 0
+          fi
+          [[ "$EVENT_BASE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git -C ../checker-base rev-parse HEAD)" = "$EVENT_BASE"
+          pnpm install --ignore-scripts --frozen-lockfile
+          node refresh.mjs ../checker-base
+          echo "Built Morpheus checks from event base $EVENT_BASE"
 
       - name: Check PR conventions
         working-directory: pr-source

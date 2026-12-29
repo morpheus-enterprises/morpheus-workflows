@@ -40,9 +40,14 @@ the boundary between public automation and private delivery work.
 ## Project validation
 
 Call `pm-check.yml` for project records and `pr-check.yml` for PR conventions.
-Both load this repository's protected main for the checker itself, even if the
-workflow definition is pinned. They use the public runtime in this repository.
-No private repository access is needed. The default product directory is
+Both load this repository's protected main, even if the workflow definition is
+pinned. Projects use the published checks without access to any other private
+repository. Only for PRs targeting protected `main` in Morpheus (repository ID `1315563549`),
+the PR workflow rebuilds the allowed check subset from that PR's exact base
+commit. It uses the same generator and input list as a public refresh. The
+result stays on the runner. A missing base or failed build fails the check.
+
+The default product directory is
 `hq/product`. Set `inbox-dir` to an empty string for projects with no team inboxes.
 
 ```yaml
