@@ -1,4 +1,4 @@
-// Generated from Morpheus 0dd1f6e42b9f550d1291455a968199f224f91904 by refresh.mjs. See LICENSE.md.
+// Generated from Morpheus d4ff682434b0cc3a9e99fe9d5c94bb976da5eda0 by refresh.mjs. See LICENSE.md.
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __esm = (fn, res, err) => function __init() {
   if (err) throw err[0];
@@ -600,6 +600,7 @@ import { readFileSync } from "node:fs";
 
 // src/review/local.ts
 import { execFileSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import matter2 from "@11ty/gray-matter";
 import { z as z5 } from "zod";
 
@@ -1147,10 +1148,16 @@ var Sha = z5.string().regex(/^[a-f0-9]{40}$/);
 var Text = z5.string().trim().min(8);
 var Session = z5.string().trim().min(3);
 var GlobalSession = /^(?:[a-z][a-z0-9-]*[:/])?(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$/i;
+var OpenCodeSession = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
+var SessionPrefix = /^[a-z][a-z0-9-]*[:/]/i;
 var TaskSession = /^\/root(?:\/[a-z0-9_]+)+$/;
-var ReviewerSession = z5.string().trim().refine((value) => GlobalSession.test(value) || TaskSession.test(value), "reviewerSession must be the runner-issued session id, not an author-chosen label");
+var ReviewerSession = z5.string().trim().refine((value) => isGlobalSession(value) || TaskSession.test(value), "reviewerSession must be the runner-issued session id, not an author-chosen label");
+function isGlobalSession(value) {
+  return GlobalSession.test(value) || OpenCodeSession.test(value.replace(SessionPrefix, ""));
+}
 function bareSession(value) {
-  return value.replace(/^[a-z][a-z0-9-]*[:/]/i, "").toLowerCase();
+  const bare = value.replace(SessionPrefix, "");
+  return OpenCodeSession.test(bare) ? bare : bare.toLowerCase();
 }
 var Path = z5.string().regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^\s\\]+$/);
 var Timing = z5.object({
@@ -1159,17 +1166,33 @@ var Timing = z5.object({
   evidence: Text
 }).strict();
 var FindingId = z5.string().trim().min(3);
+var HumanAuthorization = z5.object({
+  approvedBy: z5.string().trim().min(1),
+  approvedAt: isoDatetimeWithOptionalSeconds({ offset: true }),
+  reason: Text
+}).strict();
+var LegacyTurn = z5.object({
+  outcome: z5.enum(["cleared", "incomplete", "blocked"]),
+  reviewerSession: ReviewerSession.nullable(),
+  elapsedMinutes: z5.number().positive().nullable(),
+  timing: Timing.nullable(),
+  evidence: Text,
+  summary: Text,
+  humanAuthorization: HumanAuthorization.optional(),
+  findings: z5.array(z5.object({
+    id: FindingId,
+    severity: z5.enum(["minor", "substantive", "incidental"]),
+    description: Text,
+    paths: z5.array(Path).min(1)
+  }).strict()).max(200)
+}).strict();
 var FollowUp = z5.object({
   reviewerSession: ReviewerSession,
   commit: Sha,
   base: Sha.optional(),
   scopeReason: Text.optional(),
   // A separate, explicit human decision is required for every ordinary turn beyond the automatic cap.
-  humanAuthorization: z5.object({
-    approvedBy: z5.string().trim().min(1),
-    approvedAt: isoDatetimeWithOptionalSeconds({ offset: true }),
-    reason: Text
-  }).strict().optional(),
+  humanAuthorization: HumanAuthorization.optional(),
   /**
    * Recorded when this turn's reviewer is a different session from the turn before it: why the
    * earlier reviewer did not continue (timed out, crashed, session lost), and the ids of every
@@ -1240,6 +1263,15 @@ var ReviewRecord = z5.object({
    * records stay valid; a record without it, or with an empty list, is reported, never refused.
    */
   contextRead: z5.array(Path).max(50).optional(),
+  /** A chronological prefix retained before the newly measured, whole-change review. */
+  legacyHistory: z5.object({
+    archive: z5.object({ commit: Sha, path: Path }).strict(),
+    reason: Text,
+    turns: z5.array(LegacyTurn).min(1).max(20),
+    handoff: z5.array(FindingId).max(200)
+  }).strict().optional(),
+  /** Needed when the new initial review is beyond the cap after counting the legacy prefix. */
+  humanAuthorization: HumanAuthorization.optional(),
   /**
    * Hand-resolved trunk merges after coverage. A merge Git reproduces exactly needs no entry;
    * one an author resolved by hand carries unreviewed edits, so it is accepted only when named.
@@ -1265,6 +1297,8 @@ var ReviewRecord = z5.object({
      * reads it, to know which findings existed before a fresh reviewer took over.
      */
     turn: z5.number().int().min(1).optional(),
+    /** Original 1-based turn in legacyHistory; turn still numbers the measured review sequence. */
+    legacyTurn: z5.number().int().min(1).optional(),
     severity: z5.enum(["minor", "substantive", "incidental"]),
     description: Text,
     paths: z5.array(Path).min(1),
@@ -1283,7 +1317,7 @@ var ReviewRecord = z5.object({
   followUp: FollowUp.optional(),
   /** Follow-up turns in order; the last one must clear `covered`. */
   followUps: z5.array(FollowUp).min(1).max(20).optional()
-}).strict().refine((record) => [record, ...record.followUps ?? [], ...record.followUp ? [record.followUp] : []].every((turn) => !TaskSession.test(turn.reviewerSession)) || GlobalSession.test(record.authorSession), {
+}).strict().refine((record) => [record, ...record.followUps ?? [], ...record.followUp ? [record.followUp] : []].every((turn) => !TaskSession.test(turn.reviewerSession)) || isGlobalSession(record.authorSession), {
   message: "task-path reviewerSession requires the runner-issued parent session id in authorSession"
 }).refine((record) => !(record.followUp && record.followUps), { message: "record follow-up turns as either followUp or followUps, not both" });
 function followUpTurns(record) {
@@ -1372,14 +1406,15 @@ function validateReviewRecord(record, opts = {}) {
   const turns = followUpTurns(record);
   checkSessionAndOutcome(record, turns);
   checkFindings(record);
-  const substantive = record.findings.some((f) => f.severity === "substantive");
-  const unconditional = record.findings.some((f) => f.severity === "substantive" && !(f.condition && f.disposition === "fixed" && f.conditionMet));
+  const historical = checkLegacyHistory(record);
+  const substantive = record.findings.some((f) => f.severity === "substantive" && !historical.has(f.id));
+  const unconditional = record.findings.some((f) => f.severity === "substantive" && !historical.has(f.id) && !(f.condition && f.disposition === "fixed" && f.conditionMet));
   checkTurnTimings(record, turns);
   checkSubstantiveResolved(record, turns, unconditional);
   const budget = REVIEW_BUDGET_MINUTES[record.risk];
   const multiplier = record.extensionReason ? 1.5 : 1;
   if (overrun({ outcome: record.initialOutcome ?? record.outcome, elapsedMinutes: record.elapsedMinutes }, budget * multiplier)) throw new Error("review exceeded its budget; record incomplete and escalate instead of claiming completion");
-  checkTurnCount(turns);
+  checkTurnCount(turns, (record.legacyHistory?.turns.length ?? 0) + 1, record.humanAuthorization);
   const resumed = record.initialOutcome === "incomplete";
   if (resumed && !turns.length) throw new Error("an incomplete initial review needs a later turn that clears; resume the reviewer or start a fresh one with the earlier findings");
   const floor = checkReviewFloor(record, turns, resumed, opts.trivialChange);
@@ -1422,8 +1457,8 @@ function checkTurnTimings(record, turns) {
     }
   }
 }
-function checkTurnCount(turns) {
-  let ordinal = 1;
+function checkTurnCount(turns, ordinal = 1, authorization) {
+  if (ordinal > MAX_REVIEW_TURNS && !authorization) throw new Error(`review turn ${ordinal} is beyond the ${MAX_REVIEW_TURNS} automatic turns; the recovery review needs explicit humanAuthorization`);
   for (const turn of turns) {
     if (turn.finalization) continue;
     ordinal += 1;
@@ -1431,6 +1466,48 @@ function checkTurnCount(turns) {
       throw new Error(`review turn ${ordinal} is beyond the ${MAX_REVIEW_TURNS} automatic turns (the initial review counts); each ordinary turn beyond the cap needs explicit humanAuthorization`);
     }
   }
+}
+function checkLegacyHistory(record) {
+  const history = record.legacyHistory;
+  const retained = /* @__PURE__ */ new Set();
+  if (!history) {
+    if (record.findings.some((f) => f.legacyTurn)) throw new Error("legacyTurn requires legacyHistory");
+    return retained;
+  }
+  if (record.version !== 2) throw new Error("legacy recovery requires a version 2 measured review");
+  if (history.turns.at(-1).outcome === "cleared") throw new Error("legacy recovery requires an unfinished historical review");
+  if (!history.turns.some((t) => t.reviewerSession === null || t.elapsedMinutes === null || t.timing === null)) throw new Error("known legacy provenance must use the ordinary review sequence");
+  history.turns.forEach((turn, index2) => {
+    checkLegacyTurn(record, turn, index2);
+    for (const original of turn.findings) {
+      if (retained.has(original.id)) throw new Error("record each legacy finding once at its original turn");
+      retained.add(original.id);
+      const current = record.findings.find((f) => f.id === original.id);
+      if (!current || current.legacyTurn !== index2 + 1 || (current.turn ?? 1) !== 1 || current.severity !== original.severity || current.description !== original.description || JSON.stringify(current.paths) !== JSON.stringify(original.paths)) {
+        throw new Error(`legacy finding ${original.id} must retain its original turn, severity, description and paths`);
+      }
+    }
+  });
+  const handed = new Set(history.handoff);
+  if (handed.size !== history.handoff.length || handed.size !== retained.size || [...retained].some((id) => !handed.has(id))) throw new Error("legacy handoff must include every historical finding exactly once");
+  if (record.findings.some((f) => f.legacyTurn && !retained.has(f.id))) throw new Error("legacyTurn must name a retained historical finding");
+  if (record.reviewed !== record.covered && !followUpTurns(record).length) throw new Error("legacy recovery requires whole-change clearance of the integrated covered commit");
+  return retained;
+}
+function checkLegacyTurn(record, turn, index2) {
+  if (index2 >= MAX_REVIEW_TURNS && !turn.humanAuthorization) throw new Error("legacy turns beyond the automatic cap require their original humanAuthorization");
+  if (turn.reviewerSession && sameReviewer(turn.reviewerSession, record.reviewerSession)) throw new Error("legacy recovery requires a fresh whole-change reviewer");
+  if (turn.timing && (turn.timing.durationMs === 0 || turn.elapsedMinutes !== turn.timing.durationMs / 6e4)) throw new Error("legacy measured timing must agree with elapsedMinutes");
+  if (turn.elapsedMinutes !== null && overrun({ outcome: turn.outcome, elapsedMinutes: turn.elapsedMinutes }, REVIEW_BUDGET_MINUTES[record.risk] * 1.5)) throw new Error("known legacy verdict exceeded the initial-review ceiling including its extension");
+}
+function checkLegacyArchive(root, record) {
+  if (!record.legacyHistory) return;
+  const { archive, ...history } = record.legacyHistory;
+  if (!isAncestor(root, archive.commit, record.reviewed)) throw new Error("legacy archive must precede the fresh reviewed commit");
+  const mode = git2(root, ["ls-tree", archive.commit, "--", archive.path]).split(" ")[0];
+  if (mode !== "100644") throw new Error("legacy archive must be a regular committed JSON file");
+  const saved = JSON.parse(git2(root, ["show", `${archive.commit}:${archive.path}`]));
+  if (!isDeepStrictEqual(saved, history)) throw new Error("legacy history differs from its committed archive; preserve every turn, verdict and finding");
 }
 function checkReviewFloor(record, turns, resumed, trivialChange) {
   const rescuedByTurn = turns.some((turn) => !turn.finalization && turn.outcome === "cleared" && turn.elapsedMinutes >= 0.5);
@@ -1706,6 +1783,7 @@ function verifyReviewRecord(opts) {
   const mode = git2(opts.root, ["ls-tree", opts.head, "--", path]).split(" ")[0];
   if (mode !== "100644") throw new Error("review worklog must be a regular committed file");
   const record = parseReviewRecord(git2(opts.root, ["show", `${opts.head}:${path}`]));
+  checkLegacyArchive(opts.root, record);
   const waivers = validateReviewRecord(record, {
     trivialChange: () => {
       try {
@@ -1772,7 +1850,7 @@ function reusedIn(root, authorSession, session, worklog, head) {
   const bare = bareSession(session);
   let hits = [];
   try {
-    hits = git2(root, ["grep", "-l", "-i", "-F", bare, head, "--", ".agent/worklog"]).split("\n").filter(Boolean);
+    hits = git2(root, ["grep", "-l", ...OpenCodeSession.test(bare) ? [] : ["-i"], "-F", bare, head, "--", ".agent/worklog"]).split("\n").filter(Boolean);
   } catch {
     hits = [];
   }
