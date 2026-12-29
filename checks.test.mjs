@@ -86,3 +86,37 @@ test("check reviewed changes with case-sensitive OpenCode IDs and archived turns
   assert.match(check({ reviewerSession: "opencode:" + record.authorSession }, 1), /fresh independent session/);
   assert.match(check({ legacyHistory: { ...record.legacyHistory, reason: "Changed history" } }, 1), /differs from its committed archive/);
 });
+
+test("a caller cannot inherit the import review exception by reusing a repository name", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "import-identity-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = {
+    PATH: process.env.PATH, HOME: cwd, MORPHEUS_PR_AUTHOR: "morpheus-security[bot]",
+    MORPHEUS_PR_BODY: "<!-- morpheus-security-update -->",
+  };
+  function git(...args) {
+    const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org", ...args],
+      { cwd, encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  }
+  git("init", "-q", "-b", "topic");
+  git("commit", "--allow-empty", "-qm", "base");
+  const base = git("rev-parse", "HEAD");
+  writeFileSync(join(cwd, "index.js"), "export {};\n");
+  git("add", "index.js");
+  git("commit", "-qm", "source change");
+  function check(repository, id, verified, expected) {
+    const result = spawnSync(process.execPath, [resolve("run.mjs"), "check", "pr", "--dir", "hq/product", "--base", base], {
+      cwd, encoding: "utf8",
+      env: { ...env, GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: id, MORPHEUS_SECURITY_IMPORT_VERIFIED: verified },
+    });
+    const log = result.stdout + result.stderr;
+    assert.equal(result.status, expected, log);
+    assert.match(log, expected === 0 ? /\[morpheus-security-import-contract\]/ : /\[morpheus-security-scope\]/);
+  }
+  check("cpheinrich/morpheus", "42", "true", 1);
+  check("cpheinrich/morpheus", undefined, "true", 1);
+  check("new-owner/morpheus", "1315563549", "false", 1);
+  check("new-owner/morpheus", "1315563549", "true", 0);
+});
