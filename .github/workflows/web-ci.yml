@@ -1,0 +1,63 @@
+name: Web CI
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        type: string
+        default: apps/web
+      node-version:
+        type: string
+        default: "22"
+      pnpm-version:
+        description: Leave empty when package.json already declares packageManager.
+        type: string
+        default: ""
+      build-tokens:
+        type: boolean
+        default: true
+      run-e2e:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: web-ci-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: ${{ inputs.pnpm-version }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build design tokens
+        if: ${{ inputs.build-tokens }}
+        run: pnpm run build:tokens
+      - name: Typecheck
+        working-directory: ${{ inputs.working-directory }}
+        run: pnpm run --if-present typecheck
+      - name: Lint
+        working-directory: ${{ inputs.working-directory }}
+        run: pnpm run --if-present lint
+      - name: Unit tests
+        working-directory: ${{ inputs.working-directory }}
+        run: pnpm run --if-present test
+      - name: Build
+        working-directory: ${{ inputs.working-directory }}
+        run: pnpm build
+      - name: E2E
+        if: ${{ inputs.run-e2e }}
+        run: pnpm exec playwright install --with-deps chromium && pnpm exec playwright test
