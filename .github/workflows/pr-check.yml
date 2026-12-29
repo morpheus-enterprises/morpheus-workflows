@@ -200,7 +200,7 @@ jobs:
 
       # Only Morpheus itself builds the check subset from its reviewed event base.
       - name: Check out the Morpheus PR base
-        if: needs.head.outputs.superseded-by == '' && github.repository_id == '1315563549'
+        if: needs.head.outputs.superseded-by == '' && github.repository_id == '1315563549' && github.base_ref == 'main'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -226,7 +226,7 @@ jobs:
           EVENT_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REPOSITORY_ID" != 1315563549 ]]; then
+          if [[ "$GITHUB_REPOSITORY_ID" != 1315563549 || "$GITHUB_BASE_REF" != main ]]; then
             pnpm install --prod --ignore-scripts --frozen-lockfile
             exit 0
           fi

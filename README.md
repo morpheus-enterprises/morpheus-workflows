@@ -42,7 +42,7 @@ the boundary between public automation and private delivery work.
 Call `pm-check.yml` for project records and `pr-check.yml` for PR conventions.
 Both load this repository's protected main, even if the workflow definition is
 pinned. Projects use the published checks without access to any other private
-repository. Only when checking Morpheus itself (repository ID `1315563549`),
+repository. Only for PRs targeting protected `main` in Morpheus (repository ID `1315563549`),
 the PR workflow rebuilds the allowed check subset from that PR's exact base
 commit. It uses the same generator and input list as a public refresh. The
 result stays on the runner. A missing base or failed build fails the check.
