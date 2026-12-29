@@ -39,3 +39,50 @@ test("validate a project and reject bad frontmatter and unreviewed changes", t =
   assert.match(failure, /\[agent-review\]/);
   assert.match(failure, /\[test-plan\]/);
 });
+
+test("check reviewed changes with case-sensitive OpenCode IDs and archived turns", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "review-check-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const path = ".agent/worklog/2026-01-01-update.md";
+  const env = {
+    PATH: process.env.PATH, HOME: cwd, MORPHEUS_PR_LABELS: "agent-reviewed",
+    MORPHEUS_PR_BODY: "## Test plan\nRun fixture checks.\n## Open questions\nNone.\n\nreview-record: " + path,
+  };
+  function run(command, args, expected = 0) {
+    const { status, stdout, stderr } = spawnSync(command, args, { cwd, env, encoding: "utf8" });
+    assert.equal(status, expected, stdout + stderr);
+    return stdout + stderr;
+  }
+  function commit() {
+    run("git", ["add", "."]);
+    run("git", ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture"]);
+    return run("git", ["rev-parse", "HEAD"]).trim();
+  }
+  run("git", ["init", "-q", "-b", "topic"]);
+  mkdirSync(join(cwd, ".agent/worklog"), { recursive: true });
+  writeFileSync(join(cwd, "morpheus.json"), '{"review":{"required":true}}');
+  const base = commit();
+  const history = {
+    reason: "Prior runner did not capture timing.", handoff: [],
+    turns: [{ outcome: "incomplete", reviewerSession: null, timing: null, elapsedMinutes: null,
+      evidence: "Historical fixture", summary: "Unfinished review", findings: [] }],
+  };
+  writeFileSync(join(cwd, "history.json"), JSON.stringify(history));
+  const archive = { commit: commit(), path: "history.json" };
+  writeFileSync(join(cwd, "config.json"), "{}");
+  const reviewed = commit();
+  const record = {
+    version: 2, base, reviewed, covered: reviewed, risk: "normal", outcome: "complete",
+    authorSession: "ses_abcdef123456Abcdefghijklmn", reviewerSession: "ses_abcdef123456abcdefghijklmn",
+    elapsedMinutes: 2, timing: { source: "runner", durationMs: 120000, evidence: "Synthetic review" },
+    findings: [], summary: "Checked the complete change.", legacyHistory: { archive, ...history },
+  };
+  function check(overrides, expected) {
+    writeFileSync(join(cwd, path), record.summary + "\n\n```morpheus-review\n" + JSON.stringify({ ...record, ...overrides }) + "\n```\n");
+    commit();
+    return run("node", [resolve("run.mjs"), "check", "pr", "--base", base, "--dir", "hq/product"], expected);
+  }
+  assert.doesNotMatch(check({}, 0), /\[agent-review\]/);
+  assert.match(check({ reviewerSession: "opencode:" + record.authorSession }, 1), /fresh independent session/);
+  assert.match(check({ legacyHistory: { ...record.legacyHistory, reason: "Changed history" } }, 1), /differs from its committed archive/);
+});
