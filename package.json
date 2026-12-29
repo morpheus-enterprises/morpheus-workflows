@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.9.0",
+  "scripts": { "build": "node --check run.mjs && node --check checks.mjs" },
   "dependencies": {
     "@11ty/gray-matter": "3.0.0",
     "minimatch": "11.0.10",

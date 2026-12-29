@@ -20,3 +20,9 @@ jobs:
           node-version: "22"
       - run: pnpm install --prod --ignore-scripts --frozen-lockfile
       - run: node --test checks.test.mjs
+  smoke:
+    uses: ./.github/workflows/web-ci.yml
+    with:
+      working-directory: .
+      node-version: "24"
+      build-tokens: false

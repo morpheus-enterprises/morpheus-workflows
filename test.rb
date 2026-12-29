@@ -80,3 +80,24 @@ build = "pnpm install --ignore-scripts --frozen-lockfile\nnode refresh.mjs ../ch
   raise "#{name}: #{log}" unless status.success? == success && log == expected
   puts "ok #{name}"
 end
+
+web = YAML.safe_load(File.read(".github/workflows/web-ci.yml"))
+inputs = web.fetch(true).fetch("workflow_call").fetch("inputs")
+raise "unexpected web defaults" unless inputs.transform_values { |v| v.fetch("default") } == {
+  "working-directory" => "apps/web", "node-version" => "22", "pnpm-version" => "",
+  "build-tokens" => true, "run-e2e" => false
+}
+job = web.fetch("jobs").fetch("web")
+raise "unexpected web access" unless web["permissions"] == { "contents" => "read" } &&
+  job["runs-on"] == "ubuntu-latest" && job["steps"].first.fetch("with") == { "persist-credentials" => false }
+commands = job.fetch("steps").select { |step| step.key?("run") }
+raise "wrong web execution order" unless commands.map { |s| s["run"] } == [
+  "pnpm install --frozen-lockfile", "pnpm run build:tokens", "pnpm run --if-present typecheck",
+  "pnpm run --if-present lint", "pnpm run --if-present test", "pnpm build",
+  "pnpm exec playwright install --with-deps chromium && pnpm exec playwright test"
+]
+raise "wrong web directory" unless commands.map { |s| s["working-directory"] } ==
+  [nil, nil, *(['${{ inputs.working-directory }}'] * 4), nil]
+raise "wrong optional steps" unless commands.map { |s| s["if"] } ==
+  [nil, '${{ inputs.build-tokens }}', nil, nil, nil, nil, '${{ inputs.run-e2e }}']
+puts "ok hosted web checks"

@@ -64,3 +64,25 @@ jobs:
 
 Preserve existing event filters and draft conditions when migrating an application.
 Run `pnpm install --frozen-lockfile` and `node --test checks.test.mjs` locally.
+
+## Hosted web checks
+
+Use a separate caller workflow name for each site. A newer run cancels the
+previous run for the same workflow name and ref.
+
+```yaml
+jobs:
+  web:
+    permissions:
+      contents: read
+    uses: morpheus-enterprises/morpheus-workflows/.github/workflows/web-ci.yml@main
+    with:
+      node-version: "24"
+      working-directory: apps/web
+      build-tokens: true
+```
+
+The hosted Ubuntu job installs from the root pnpm lockfile. Set `build-tokens`
+to false if the root has no `build:tokens` script. The site must provide a
+`build` script. Its `typecheck`, `lint` and `test` scripts run when present.
+Set `run-e2e` to true for Playwright tests from the repository root.
