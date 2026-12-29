@@ -1,4 +1,4 @@
-// Generated from Morpheus d4ff682434b0cc3a9e99fe9d5c94bb976da5eda0 by refresh.mjs. See LICENSE.md.
+// Generated from Morpheus e4d13ace3dab5f7b0d5fc828ca6139f2ee6d0c0c by refresh.mjs. See LICENSE.md.
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __esm = (fn, res, err) => function __init() {
   if (err) throw err[0];
@@ -2176,6 +2176,9 @@ function projectVisualEvidencePolicy() {
     );
   }
 }
+function securityImportVerified(env) {
+  return env["GITHUB_REPOSITORY_ID"] === "1315563549" && env["MORPHEUS_SECURITY_IMPORT_VERIFIED"] === "true";
+}
 async function pr(productDir, base) {
   let reviewEvent = {};
   try {
@@ -2200,7 +2203,7 @@ async function pr(productDir, base) {
     agentReview: usesManagerReview(labels) ? checkManagerReview({ ...review, labelActor, clearedHead }) : checkLocalReview(review),
     // The separate CI proof job reads live GitHub App receipts with read-only checks access.
     // This flag is accepted only in Morpheus's own workflow; other repositories cannot opt in.
-    securityImportVerified: process.env["GITHUB_REPOSITORY"] === "cpheinrich/morpheus" && process.env["MORPHEUS_SECURITY_IMPORT_VERIFIED"] === "true",
+    securityImportVerified: securityImportVerified(process.env),
     body: prBody(),
     title: prTitle(),
     commitMessages: prCommitMessages(target, head),
