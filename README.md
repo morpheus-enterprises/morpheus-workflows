@@ -110,3 +110,18 @@ The `emulators` job runs the root `test:emulator` script. The `e2e` job runs
 token build. Use `emulator-script` and `e2e-script` for alternate script names.
 By default newer runs cancel older ones on the same ref. Set `concurrency-key`
 to a unique value per run when independent runs must finish.
+
+## Node projects
+
+Use this hosted check for a pnpm project with a root lockfile and required
+`typecheck`, `test` and `build` scripts. Declare `packageManager` in the root
+`package.json` or supply `pnpm-version`. The default Node version is 22.
+The following job reports as `node / check`.
+
+```yaml
+jobs:
+  node:
+    permissions:
+      contents: read
+    uses: morpheus-enterprises/morpheus-workflows/.github/workflows/node-ci.yml@main
+```

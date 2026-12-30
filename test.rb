@@ -121,3 +121,14 @@ firebase.fetch("jobs").each do |name, spec|
   end
   puts "ok Firebase #{name}"
 end
+
+node_ci = YAML.safe_load(File.read(".github/workflows/node-ci.yml"))
+check = node_ci.fetch("jobs").fetch("check")
+raise "unexpected Node access" unless node_ci["permissions"] == { "contents" => "read" } &&
+  check["runs-on"] == "ubuntu-latest" && check["steps"].first.dig("with", "persist-credentials") == false
+required = check.fetch("steps").select { |s| s.key?("run") }
+raise "optional Node check" if required.any? { |s| s.key?("if") || s["continue-on-error"] }
+commands = required.map { |s| s.fetch("run") }
+raise "unexpected Node commands" unless commands ==
+  ["pnpm install --frozen-lockfile", "pnpm typecheck", "pnpm test", "pnpm run build"]
+puts "ok required Node checks"
