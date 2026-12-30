@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.9.0",
-  "scripts": { "build": "node --check run.mjs && node --check checks.mjs" },
+  "scripts": {
+    "build": "node --check run.mjs && node --check checks.mjs",
+    "smoke:auth": "firebase emulators:exec --config firebase.demo.json --project demo-workflow-checks --only auth \"curl -fsS http://127.0.0.1:9099/emulator/v1/projects/demo-workflow-checks/config\""
+  },
   "dependencies": {
     "@11ty/gray-matter": "3.0.0",
     "minimatch": "11.0.10",

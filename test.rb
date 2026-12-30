@@ -101,3 +101,23 @@ raise "wrong web directory" unless commands.map { |s| s["working-directory"] } =
 raise "wrong optional steps" unless commands.map { |s| s["if"] } ==
   [nil, '${{ inputs.build-tokens }}', nil, nil, nil, nil, '${{ inputs.run-e2e }}']
 puts "ok hosted web checks"
+
+firebase = YAML.safe_load(File.read(".github/workflows/firebase-tests.yml"), aliases: true)
+raise "unexpected Firebase permissions" unless firebase["permissions"] == { "contents" => "read" }
+raise "unexpected Firebase jobs" unless firebase.fetch("jobs").keys == %w[emulators e2e]
+firebase.fetch("jobs").each do |name, spec|
+  group = 'firebase-tests-' + name + '-${{ inputs.concurrency-key || github.ref }}'
+  raise "unexpected cancellation" unless spec["concurrency"] ==
+    { "group" => group, "cancel-in-progress" => "${{ inputs.concurrency-key == '' }}" }
+  steps = spec.fetch("steps")
+  raise "checkout persisted credentials" unless steps.first.dig("with", "persist-credentials") == false
+  step = steps.find { |s| s.dig("env", "SUITE") }
+  input = name == "emulators" ? "emulator-script" : "e2e-script"
+  raise "wrong suite" unless step.dig("env", "SUITE") == '${{ inputs.' + input + ' }}'
+  ["test:unit", "failed", "test:unit; exit 0"].each do |suite|
+    shell = 'pnpm() { [[ $# == 2 && $1 == run && $2 == test:unit ]]; }' + "\n" + step.fetch("run")
+    _, status = Open3.capture2e({ "SUITE" => suite }, "bash", "-ec", shell, unsetenv_others: true)
+    raise "unexpected suite result" unless status.success? == (suite == "test:unit")
+  end
+  puts "ok Firebase #{name}"
+end

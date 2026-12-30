@@ -26,3 +26,9 @@ jobs:
       working-directory: .
       node-version: "24"
       build-tokens: false
+  firebase:
+    uses: ./.github/workflows/firebase-tests.yml
+    with:
+      node-version: "24"
+      emulator-script: smoke:auth
+      run-e2e: false
