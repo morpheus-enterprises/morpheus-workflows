@@ -1,0 +1,126 @@
+name: Firebase emulator tests
+
+on:
+  workflow_call:
+    inputs:
+      concurrency-key:
+        type: string
+        required: false
+        default: ''
+      working-directory:
+        type: string
+        default: "apps/web"
+      emulator-script:
+        type: string
+        default: "test:emulator"
+      e2e-script:
+        type: string
+        default: "test:e2e"
+      run-e2e:
+        type: boolean
+        default: true
+      build-tokens:
+        type: boolean
+        default: true
+      firebase-tools-version:
+        type: string
+        default: "15"
+      java-version:
+        type: string
+        default: "21"
+      node-version:
+        type: string
+        default: "22"
+      pnpm-version:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  emulators:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: firebase-tests-emulators-${{ inputs.concurrency-key || github.ref }}
+      cancel-in-progress: ${{ inputs.concurrency-key == '' }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: ${{ inputs.pnpm-version }}
+      - &node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: pnpm
+      - &install
+        name: Install
+        run: pnpm install --frozen-lockfile
+      - &cli
+        name: Install the Firebase CLI
+        env:
+          CLI_VERSION: ${{ inputs.firebase-tools-version }}
+        run: npm install --global "firebase-tools@$CLI_VERSION"
+      - &java
+        name: Install a JDK the emulators support
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+      - &jars
+        name: Cache emulator jars
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('firebase.json') }}
+          restore-keys: |
+            firebase-emulators-${{ runner.os }}-
+      - name: Auth and Firestore tests
+        env:
+          SUITE: ${{ inputs.emulator-script }}
+        run: pnpm run "$SUITE"
+
+  e2e:
+    if: ${{ inputs.run-e2e }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: firebase-tests-e2e-${{ inputs.concurrency-key || github.ref }}
+      cancel-in-progress: ${{ inputs.concurrency-key == '' }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - name: Build design tokens
+        if: ${{ inputs.build-tokens }}
+        run: pnpm run build:tokens
+      - *java
+      - *cli
+      - *jars
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium
+        timeout-minutes: 5
+        working-directory: ${{ inputs.working-directory }}
+        run: pnpm exec playwright install chromium
+      - name: Playwright over the emulators
+        env:
+          SUITE: ${{ inputs.e2e-script }}
+        run: pnpm run "$SUITE"
+      - name: Keep traces from failures
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: playwright-traces
+          path: ${{ inputs.working-directory }}/test-results/
+          retention-days: 7

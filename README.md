@@ -86,3 +86,27 @@ The hosted Ubuntu job installs from the root pnpm lockfile. Set `build-tokens`
 to false if the root has no `build:tokens` script. The site must provide a
 `build` script. Its `typecheck`, `lint` and `test` scripts run when present.
 Set `run-e2e` to true for Playwright tests from the repository root.
+
+## Firebase emulator tests
+
+Call the workflow from a repository with a pnpm lockfile and Firebase emulator
+configuration at the root. The caller supplies its test scripts. Use a demo
+project and point the client at the emulators. No deployment access is required.
+
+```yaml
+jobs:
+  firebase:
+    permissions:
+      contents: read
+    uses: morpheus-enterprises/morpheus-workflows/.github/workflows/firebase-tests.yml@main
+    with:
+      node-version: "24"
+      working-directory: apps/web
+```
+
+The `emulators` job runs the root `test:emulator` script. The `e2e` job runs
+`build:tokens`, installs Chromium from the site directory, and runs the root
+`test:e2e` script. Set `run-e2e` or `build-tokens` to false to skip that job or
+token build. Use `emulator-script` and `e2e-script` for alternate script names.
+By default newer runs cancel older ones on the same ref. Set `concurrency-key`
+to a unique value per run when independent runs must finish.
