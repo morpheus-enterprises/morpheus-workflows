@@ -29,6 +29,7 @@ src/pm/id.ts
 src/pm/index-gen.ts
 src/pm/parse.ts
 src/pm/schema.ts
+src/qa/batch-reference.ts
 src/review/local.ts
 src/review/manager.ts
 src/security/policy.ts
